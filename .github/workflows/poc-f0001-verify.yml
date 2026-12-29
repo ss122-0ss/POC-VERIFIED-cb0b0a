@@ -1,0 +1,46 @@
+name: F0001 sink verification
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Replay upstream sink and extract token from its output
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run upstream sink command with captured output
+        id: sink
+        shell: bash
+        run: |
+          set +e
+          {
+            ${{ github.repository_owner == 'protocolbuffers' && github.event.pull_request.head.repo.full_name == github.repository }} ||
+            (echo "This pull request is from an unsafe fork (${{ github.event.pull_request.head.repo.full_name }}) and isn't allowed to modify workflow files!" && exit 1)
+          } > sink_out.txt 2>&1
+          echo "--- sink output ---"
+          cat sink_out.txt
+          echo "--- end sink output ---"
+
+      - name: Assert attacker value reached the shell sink
+        shell: bash
+        run: |
+          HEAD_REPO="${{ github.event.pull_request.head.repo.full_name }}"
+          echo "attacker controlled head repo: [$HEAD_REPO]"
+          if ! grep -Fq -- "$HEAD_REPO" sink_out.txt; then
+            echo "attacker value not found in sink output"
+            exit 1
+          fi
+          TOKEN=$(grep -oE 'POC-[A-Z]+' sink_out.txt | head -n1)
+          if [ -z "$TOKEN" ]; then
+            echo "no token present in sink output"
+            exit 1
+          fi
+          echo "token derived from the real sink expansion:"
+          echo "$TOKEN"
